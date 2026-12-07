@@ -1,0 +1,90 @@
+# Verified on RHCL 1.4.3 (OpenShift 4.22 sandbox).
+#
+# Two entrances, both go through the Gateway:
+#   api-route  (/v1/)     API clients      -> API key (AuthPolicy llm-auth)  -> per-key, per-tier token budget
+#   chat-route (/ui-api/) the chat UI      -> anonymous (AuthPolicy ui-auth) -> ONE shared budget for all UI users
+#
+# IMPORTANT (Kuadrant 1.4.x): rate-limit policies can only read `auth.identity.*` that the AuthPolicy
+# exports through `response.success.filters.identity`. Without it the wasm-shim fails with
+# NoSuchKey("identity") and NOTHING is counted. Also avoid quotes inside counter expressions: they break
+# Limitador's limit file (it then stops reloading ALL limits cluster-wide).
+#
+# API key Secrets are NOT here: deploy/demo-keys.sh creates random ones (see ./.demo-keys).
+---
+apiVersion: kuadrant.io/v1
+kind: AuthPolicy
+metadata:
+  name: llm-auth
+  namespace: NAMESPACE_PLACEHOLDER
+spec:
+  targetRef: { group: gateway.networking.k8s.io, kind: HTTPRoute, name: api-route }
+  rules:
+    authentication:
+      api-key:
+        apiKey:
+          selector: { matchLabels: { app: ai-gateway-demo } }
+          allNamespaces: true   # AuthConfig lives in kuadrant-system; keys live in this namespace
+        credentials:
+          authorizationHeader: { prefix: APIKEY }
+    response:
+      success:
+        filters:
+          identity:
+            json:
+              properties:
+                userid: { selector: 'auth.identity.metadata.annotations.secret\.kuadrant\.io/user-id' }
+                tier: { selector: auth.identity.metadata.annotations.tier }
+---
+apiVersion: kuadrant.io/v1
+kind: AuthPolicy
+metadata:
+  name: ui-auth
+  namespace: NAMESPACE_PLACEHOLDER
+spec:
+  targetRef: { group: gateway.networking.k8s.io, kind: HTTPRoute, name: chat-route }
+  rules:
+    authentication:
+      anonymous:
+        anonymous: {}
+    response:
+      success:
+        filters:
+          identity:
+            json:
+              properties:
+                userid: { value: ui }
+                tier: { value: ui }
+---
+apiVersion: kuadrant.io/v1alpha1
+kind: TokenRateLimitPolicy
+metadata:
+  name: llm-token-budget
+  namespace: NAMESPACE_PLACEHOLDER
+spec:
+  targetRef: { group: gateway.networking.k8s.io, kind: HTTPRoute, name: api-route }
+  limits:
+    free:
+      rates: [{ limit: 5000, window: 1h }]
+      when:
+        - predicate: auth.identity.tier == "free"
+      counters:
+        - expression: auth.identity.userid
+    pro:
+      rates: [{ limit: 100000, window: 1h }]
+      when:
+        - predicate: auth.identity.tier == "pro"
+      counters:
+        - expression: auth.identity.userid
+---
+apiVersion: kuadrant.io/v1alpha1
+kind: TokenRateLimitPolicy
+metadata:
+  name: ui-token-budget
+  namespace: NAMESPACE_PLACEHOLDER
+spec:
+  targetRef: { group: gateway.networking.k8s.io, kind: HTTPRoute, name: chat-route }
+  limits:
+    ui-shared:                       # no counters => one budget shared by every UI visitor
+      rates: [{ limit: 20000, window: 1h }]
+      when:
+        - predicate: auth.identity.tier == "ui"

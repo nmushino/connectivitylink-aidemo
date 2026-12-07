@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Gateway Demo — 難易度ルーティング</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --line:#e3e6eb; --ink:#1c2330; --mute:#6b7585;
+          --front:#b4232a; --open:#16794c; --accent:#ee0000; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.6 -apple-system,"Hiragino Sans",sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:14px 24px; background:#151515; color:#fff; display:flex; align-items:center; gap:12px; }
+  header b { font-size:16px; } header span { color:#aaa; font-size:12px; }
+  main { display:grid; grid-template-columns:1fr 320px; gap:16px; padding:16px 24px; max-width:1200px; margin:0 auto; }
+  @media (max-width:860px){ main{grid-template-columns:1fr;} }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; }
+  #chat { height:68vh; overflow:auto; padding:16px; display:flex; flex-direction:column; gap:14px; }
+  .msg { max-width:85%; padding:10px 14px; border-radius:12px; white-space:pre-wrap; word-break:break-word; }
+  .user { align-self:flex-end; background:#1c2330; color:#fff; }
+  .bot { align-self:flex-start; background:#f0f2f5; }
+  .meta { margin-top:8px; font-size:12px; color:var(--mute); display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  .pill { padding:1px 8px; border-radius:99px; font-weight:600; color:#fff; }
+  .pill.frontier { background:var(--front); } .pill.open { background:var(--open); }
+  .reasons { font-size:12px; color:var(--mute); margin-top:4px; }
+  form { display:flex; gap:8px; padding:12px; border-top:1px solid var(--line); }
+  textarea { flex:1; resize:none; border:1px solid var(--line); border-radius:8px; padding:8px 10px; font:inherit; }
+  button { border:0; background:var(--accent); color:#fff; border-radius:8px; padding:0 18px; font-weight:600; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:wait; }
+  aside { display:flex; flex-direction:column; gap:16px; }
+  aside .card { padding:14px 16px; }
+  h3 { margin:0 0 8px; font-size:13px; color:var(--mute); font-weight:600; }
+  .big { font-size:28px; font-weight:700; }
+  .bar { height:10px; border-radius:6px; background:var(--open); overflow:hidden; display:flex; }
+  .bar i { background:var(--front); display:block; height:100%; }
+  table { width:100%; border-collapse:collapse; font-size:13px; } td { padding:2px 0; } td:last-child { text-align:right; font-variant-numeric:tabular-nums; }
+  select, .samples button { font:inherit; }
+  .samples { display:flex; flex-direction:column; gap:6px; }
+  .samples button { background:#fff; color:var(--ink); border:1px solid var(--line); padding:6px 10px; text-align:left; font-weight:400; }
+  .samples button:hover { border-color:var(--ink); }
+  .err { color:var(--front); }
+  .tag { font-size:11px; padding:0 6px; border-radius:99px; color:#fff; margin-right:6px; vertical-align:1px; }
+  .tag.open { background:var(--open); } .tag.frontier { background:var(--front); }
+  .samples button { display:block; width:100%; }
+  .bot.md { white-space:normal; }
+  .md > :first-child { margin-top:0; } .md p { margin:.45em 0; } .md h2,.md h3,.md h4,.md h5,.md h6 { margin:.8em 0 .3em; line-height:1.3; }
+  .md h2 { font-size:17px; } .md h3 { font-size:15.5px; } .md h4,.md h5,.md h6 { font-size:14px; }
+  .md ul,.md ol { margin:.4em 0; padding-left:1.4em; } .md li { margin:.15em 0; }
+  .md code { background:#e4e7ec; border-radius:4px; padding:0 4px; font:12.5px/1.5 ui-monospace,Menlo,monospace; }
+  .md pre { background:#1c2330; color:#e8ecf2; border-radius:8px; padding:10px 12px; overflow:auto; margin:.6em 0; }
+  .md pre code { background:none; padding:0; color:inherit; }
+  .md blockquote { margin:.5em 0; padding:.1em .9em; border-left:3px solid var(--line); color:var(--mute); }
+  .md table { border-collapse:collapse; margin:.6em 0; font-size:13px; } .md th,.md td { border:1px solid var(--line); padding:4px 8px; text-align:left; } .md th { background:#e9edf2; }
+  .md hr { border:0; border-top:1px solid var(--line); margin:.8em 0; } .md a { color:#0b5cad; }
+</style>
+</head>
+<body>
+<header><b>AI Gateway Demo</b><span>Connectivity Link → 難易度ルーター → フロンティアAI / オープンLLM(Qwen)</span></header>
+<main>
+  <section class="card" style="display:flex;flex-direction:column">
+    <div id="chat"></div>
+    <form id="f">
+      <select id="mode" title="ルーティング">
+        <option value="">自動(難易度で判定)</option>
+        <option value="frontier">フロンティア固定</option>
+        <option value="open">オープンLLM固定</option>
+      </select>
+      <select id="fm" title="フロンティアモデル(難しい質問の送り先)">
+        <option value="haiku">Haiku 5.5</option>
+        <option value="sonnet" selected>Sonnet 5.5</option>
+        <option value="opus">Opus 5.5</option>
+      </select>
+      <textarea id="q" rows="2" placeholder="メッセージを入力 (Enter で送信 / Shift+Enter で改行)"></textarea>
+      <button id="send">送信</button>
+    </form>
+  </section>
+  <aside>
+    <div class="card">
+      <h3>コスト削減(累計)</h3>
+      <div class="big" id="saved">$0.0000</div>
+      <div style="color:var(--mute);font-size:12px">全部フロンティアに送った場合: <span id="base">$0</span> / 実際: <span id="actual">$0</span></div>
+    </div>
+    <div class="card">
+      <h3>振り分け</h3>
+      <div class="bar"><i id="bar" style="width:0%"></i></div>
+      <table style="margin-top:8px">
+        <tr><td><span class="pill frontier">frontier</span></td><td id="nf">0 回 / 0 tok</td></tr>
+        <tr><td><span class="pill open">open</span></td><td id="no">0 回 / 0 tok</td></tr>
+        <tr><td>フォールバック</td><td id="fb">0</td></tr>
+        <tr><td>しきい値</td><td id="th">-</td></tr>
+      </table>
+      <div id="mock" class="reasons"></div>
+      <div class="reasons" style="margin-top:6px">トークン = モデルが文章を数える単位(日本語は1文字≒1〜2トークン)。料金と利用上限の基準になります。</div>
+    </div>
+    <div class="card samples">
+      <h3>サンプル質問(毎回ランダムに8問) <a href="#" id="shuffle" style="font-weight:400">入れ替え</a></h3>
+      <div id="sampleList" style="display:flex;flex-direction:column;gap:6px"></div>
+      <div class="reasons" style="margin-top:8px"><span class="tag open">open</span> 軽い質問 → Qwen / <span class="tag frontier">frontier</span> 難しい質問 → Claude(想定)</div>
+    </div>
+  </aside>
+</main>
+<script src="md.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const chat = $('#chat'), q = $('#q'), send = $('#send');
+const history = [];
+const usd = n => '$' + n.toFixed(n < 0.01 ? 5 : 4);
+
+function add(role, text) {
+  const d = document.createElement('div');
+  d.className = 'msg ' + (role === 'user' ? 'user' : 'bot');
+  d.textContent = text;
+  chat.appendChild(d); chat.scrollTop = chat.scrollHeight;
+  return d;
+}
+
+async function refresh() {
+  try {
+    const s = await (await fetch('/stats')).json();
+    $('#saved').textContent = usd(s.saved_usd);
+    $('#base').textContent = usd(s.baseline_cost_usd);
+    $('#actual').textContent = usd(s.cost_usd);
+    $('#nf').textContent = `${s.by_tier.frontier} 回 / ${s.tokens.frontier} トークン`;
+    $('#no').textContent = `${s.by_tier.open} 回 / ${s.tokens.open} トークン`;
+    $('#fb').textContent = s.fallbacks;
+    $('#th').textContent = `${s.threshold} 以上でfrontier`;
+    const total = s.by_tier.frontier + s.by_tier.open;
+    $('#bar').style.width = total ? (100 * s.by_tier.frontier / total) + '%' : '0%';
+    const m = Object.entries(s.mock).filter(([, v]) => v).map(([k]) => k);
+    $('#mock').textContent = m.length ? `MOCKバックエンド: ${m.join(', ')}` : '';
+  } catch (e) {}
+}
+
+async function ask(text) {
+  add('user', text);
+  history.push({ role: 'user', content: text });
+  send.disabled = true;
+  const bot = add('bot', '…');
+  try {
+    const headers = { 'content-type': 'application/json' };
+    if ($('#mode').value) headers['x-force-model'] = $('#mode').value;
+    headers['x-frontier-model'] = $('#fm').value;
+    const r = await fetch('/ui-api/chat/completions', {
+      method: 'POST', headers,
+      body: JSON.stringify({ messages: history }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 429) throw new Error('429: トークン予算(1時間あたり・全員共有)を使い切りました。しばらくしてから再度お試しください');
+    if (!r.ok) throw new Error(j.error || r.status);
+    const content = j.choices[0].message.content;
+    history.push({ role: 'assistant', content });
+    const x = j.x_router;
+    bot.classList.add('md');
+    bot.innerHTML = renderMd(content);
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    meta.innerHTML = `<span class="pill ${x.tier}">${x.tier}</span><span>${x.model}</span>` +
+      `<span>難易度 ${x.score}</span><span title="トークン: モデルが文章を数える単位。日本語だと1文字でおよそ1〜2トークン。料金や利用上限はこの数で決まります">${j.usage.total_tokens} トークン</span>` +
+      `<span>${usd(x.cost_usd)}</span><span>${x.latency_ms} ms</span>`;
+    bot.appendChild(meta);
+    const rs = document.createElement('div');
+    rs.className = 'reasons';
+    rs.textContent = '判定理由: ' + x.reasons.join(' / ');
+    bot.appendChild(rs);
+  } catch (e) {
+    bot.innerHTML = `<span class="err">エラー: ${e.message}</span>`;
+    history.pop();
+  } finally {
+    send.disabled = false; q.focus(); chat.scrollTop = chat.scrollHeight; refresh(); showSamples();
+  }
+}
+
+$('#f').addEventListener('submit', e => { e.preventDefault(); const t = q.value.trim(); if (t) { q.value = ''; ask(t); } });
+q.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#f').requestSubmit(); } });
+// ---- sample questions: 50 prepared, 8 shown at random (4 light + 4 hard), reshuffled after every request
+let SAMPLES = [];
+const pick = (arr, n) => arr.map(v => [Math.random(), v]).sort((a, b) => a[0] - b[0]).slice(0, n).map(x => x[1]);
+function showSamples() {
+  const box = $('#sampleList'); box.textContent = '';
+  if (!SAMPLES.length) return;
+  const set = pick([...pick(SAMPLES.filter(s => s.expect === 'open'), 4), ...pick(SAMPLES.filter(s => s.expect === 'frontier'), 4)], 8);
+  for (const s of set) {
+    const b = document.createElement('button'); b.type = 'button'; b.title = s.q;
+    const tag = document.createElement('span'); tag.className = 'tag ' + s.expect; tag.textContent = s.expect;
+    const first = s.q.split('\n')[0]; const multi = s.q.includes('\n') || first.length > 48;
+    b.append(tag, first.slice(0, 48) + (multi ? '…' : ''));
+    b.addEventListener('click', () => { q.value = s.q; q.focus(); });
+    box.appendChild(b);
+  }
+}
+$('#shuffle').addEventListener('click', e => { e.preventDefault(); showSamples(); });
+fetch('/samples.json').then(r => r.json()).then(d => { SAMPLES = d; showSamples(); }).catch(() => {});
+refresh();
+</script>
+</body>
+</html>

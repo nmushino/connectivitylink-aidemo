@@ -1,0 +1,56 @@
+# Open model (Qwen) served by Ollama - OpenAI-compatible at :11434/v1.
+# CPU-only by default (use a small model). For GPU nodes: add a `nvidia.com/gpu`
+# limit + toleration, or switch to vLLM / OpenShift AI (then only OPEN_BASE_URL changes).
+# The model is pulled from the internet at first start (needs egress).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: qwen-models, namespace: NAMESPACE_PLACEHOLDER }
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 10Gi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: qwen, namespace: NAMESPACE_PLACEHOLDER }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: qwen } }
+  template:
+    metadata: { labels: { app: qwen } }
+    spec:
+      containers:
+        - name: ollama
+          image: docker.io/ollama/ollama:latest
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              ollama serve &
+              until ollama list >/dev/null 2>&1; do sleep 1; done
+              ollama pull "$QWEN_MODEL"
+              wait
+          env:
+            - { name: QWEN_MODEL, value: "qwen3:1.7b" }
+            - { name: OLLAMA_HOST, value: "0.0.0.0:11434" }
+            - { name: OLLAMA_MODELS, value: /models }
+            - { name: OLLAMA_KEEP_ALIVE, value: "-1" }
+            - { name: HOME, value: /tmp }
+          ports: [{ containerPort: 11434 }]
+          volumeMounts: [{ name: models, mountPath: /models }]
+          readinessProbe:
+            exec: { command: ["/bin/sh", "-c", "ollama list | grep -q ."] }
+            periodSeconds: 10
+            failureThreshold: 60
+          resources:
+            requests: { cpu: "2", memory: 4Gi }
+            limits: { memory: 8Gi }
+      volumes:
+        - name: models
+          persistentVolumeClaim: { claimName: qwen-models }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: qwen, namespace: NAMESPACE_PLACEHOLDER }
+spec:
+  selector: { app: qwen }
+  ports: [{ port: 11434, targetPort: 11434 }]

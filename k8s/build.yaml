@@ -1,0 +1,15 @@
+# Binary Docker build: `oc start-build difficulty-router --from-dir=.. --follow`
+apiVersion: image.openshift.io/v1
+kind: ImageStream
+metadata: { name: difficulty-router, namespace: NAMESPACE_PLACEHOLDER }
+---
+apiVersion: build.openshift.io/v1
+kind: BuildConfig
+metadata: { name: difficulty-router, namespace: NAMESPACE_PLACEHOLDER }
+spec:
+  source: { type: Binary }
+  strategy:
+    type: Docker
+    dockerStrategy: { dockerfilePath: router/Dockerfile }
+  output:
+    to: { kind: ImageStreamTag, name: "difficulty-router:latest" }

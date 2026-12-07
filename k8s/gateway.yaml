@@ -1,0 +1,67 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: NAMESPACE_PLACEHOLDER
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: ai-gateway
+  namespace: NAMESPACE_PLACEHOLDER
+spec:
+  gatewayClassName: istio
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      hostname: HOST_PLACEHOLDER
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: api-route          # LLM API: AuthPolicy + TokenRateLimitPolicy attach here
+  namespace: NAMESPACE_PLACEHOLDER
+spec:
+  parentRefs: [{ name: ai-gateway }]
+  hostnames: [HOST_PLACEHOLDER]
+  rules:
+    - matches: [{ path: { type: PathPrefix, value: /v1/ } }]
+      backendRefs: [{ name: difficulty-router, port: 8080 }]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: chat-route         # Chat UI's API calls: anonymous identity + SHARED token budget (no key typed in the browser)
+  namespace: NAMESPACE_PLACEHOLDER
+spec:
+  parentRefs: [{ name: ai-gateway }]
+  hostnames: [HOST_PLACEHOLDER]
+  rules:
+    - matches: [{ path: { type: PathPrefix, value: /ui-api/ } }]
+      backendRefs: [{ name: difficulty-router, port: 8080 }]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: ui-route           # Chat UI + /stats, open for the demo
+  namespace: NAMESPACE_PLACEHOLDER
+spec:
+  parentRefs: [{ name: ai-gateway }]
+  hostnames: [HOST_PLACEHOLDER]
+  rules:
+    - matches: [{ path: { type: PathPrefix, value: / } }]
+      backendRefs: [{ name: difficulty-router, port: 8080 }]
+---
+# OpenShift ingress -> Gateway's Service (Istio names it <gateway>-istio)
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: ai-gateway
+  namespace: NAMESPACE_PLACEHOLDER
+  annotations:
+    haproxy.router.openshift.io/timeout: 300s   # CPU Qwen answers can take >30s (default route timeout)
+spec:
+  host: HOST_PLACEHOLDER
+  to: { kind: Service, name: ai-gateway-istio, weight: 100 }
+  port: { targetPort: 80 }
+  tls: { termination: edge, insecureEdgeTerminationPolicy: Redirect }

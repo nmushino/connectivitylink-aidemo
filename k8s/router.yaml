@@ -1,0 +1,58 @@
+# Difficulty router + chat UI. Image is built in-cluster (see build.yaml).
+# Secrets/IDs (frontier URL, WIF ids) are NOT in this file: deploy/install.sh creates `llm-backends`.
+# Claude auth = Workload Identity Federation: the projected ServiceAccount token below is
+# exchanged for a short-lived access token. Console rule must match
+#   system:serviceaccount:NAMESPACE_PLACEHOLDER:difficulty-router  with audience https://api.anthropic.com
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: difficulty-router
+  namespace: NAMESPACE_PLACEHOLDER
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: difficulty-router
+  namespace: NAMESPACE_PLACEHOLDER
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: difficulty-router } }
+  template:
+    metadata: { labels: { app: difficulty-router } }
+    spec:
+      serviceAccountName: difficulty-router
+      volumes:
+        - name: anthropic-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: https://api.anthropic.com
+                  expirationSeconds: 3600
+                  path: token
+      containers:
+        - name: router
+          image: image-registry.openshift-image-registry.svc:5000/NAMESPACE_PLACEHOLDER/difficulty-router:latest
+          ports: [{ containerPort: 8080 }]
+          envFrom: [{ secretRef: { name: llm-backends } }]
+          env:
+            - { name: DIFFICULTY_THRESHOLD, value: "40" }
+            - { name: FRONTIER_PRICE_IN, value: "2.0" }     # Sonnet 5.5, USD / 1M tokens
+            - { name: FRONTIER_PRICE_OUT, value: "10.0" }
+            - { name: OPEN_EXTRA_BODY, value: '{"reasoning_effort":"none"}' }   # Qwen3: thinking off (Ollama OpenAI endpoint)
+            - { name: OPEN_PRICE_IN, value: "0.2" }          # assumption: amortised self-hosted cost
+            - { name: OPEN_PRICE_OUT, value: "0.6" }
+            - { name: BACKEND_TIMEOUT, value: "300" }   # CPU inference of Qwen is slow
+            - { name: ANTHROPIC_IDENTITY_TOKEN_FILE, value: /var/run/secrets/anthropic.com/token }
+          volumeMounts:
+            - { name: anthropic-token, mountPath: /var/run/secrets/anthropic.com, readOnly: true }
+          readinessProbe: { httpGet: { path: /healthz, port: 8080 } }
+          resources: { requests: { cpu: 100m, memory: 128Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: difficulty-router
+  namespace: NAMESPACE_PLACEHOLDER
+spec:
+  selector: { app: difficulty-router }
+  ports: [{ port: 8080, targetPort: 8080 }]
