@@ -2,7 +2,7 @@
 #
 # Two entrances, both go through the Gateway:
 #   api-route  (/v1/)     API clients      -> API key (AuthPolicy llm-auth)  -> per-key, per-tier token budget
-#   chat-route (/ui-api/) the chat UI      -> anonymous (AuthPolicy ui-auth) -> ONE shared budget for all UI users
+#   chat-route (/ui-api/) the chat UI      -> anonymous (AuthPolicy ui-auth) -> ONE shared safety cap for all UI users
 #
 # IMPORTANT (Kuadrant 1.4.x): rate-limit policies can only read `auth.identity.*` that the AuthPolicy
 # exports through `response.success.filters.identity`. Without it the wasm-shim fails with
@@ -85,6 +85,8 @@ spec:
   targetRef: { group: gateway.networking.k8s.io, kind: HTTPRoute, name: chat-route }
   limits:
     ui-shared:                       # no counters => one budget shared by every UI visitor
-      rates: [{ limit: 20000, window: 1h }]
+      # SAFETY CAP only (counts open + Claude tokens; 429 blocks EVERY request, even ones the open model could
+      # answer). The Claude budget with fallback-to-open lives in the router (FRONTIER_BUDGET_TOKENS).
+      rates: [{ limit: 200000, window: 1h }]
       when:
         - predicate: auth.identity.tier == "ui"

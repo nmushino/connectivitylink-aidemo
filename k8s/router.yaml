@@ -36,6 +36,8 @@ spec:
           envFrom: [{ secretRef: { name: llm-backends } }]
           env:
             - { name: DIFFICULTY_THRESHOLD, value: "40" }
+            - { name: FRONTIER_BUDGET_TOKENS, value: "20000" }   # Claude tokens per window, shared; then answers fall back to Qwen
+            - { name: FRONTIER_BUDGET_WINDOW, value: "3600" }
             - { name: FRONTIER_PRICE_IN, value: "2.0" }     # Sonnet 5.5, USD / 1M tokens
             - { name: FRONTIER_PRICE_OUT, value: "10.0" }
             - { name: OPEN_EXTRA_BODY, value: '{"reasoning_effort":"none"}' }   # Qwen3: thinking off (Ollama OpenAI endpoint)

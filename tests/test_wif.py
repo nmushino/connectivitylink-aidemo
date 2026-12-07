@@ -216,3 +216,36 @@ def test_open_backend_gets_concise_prompt_and_cap_only_when_unset(server, tmp_pa
            json={"max_tokens": 50, "messages": [{"role": "system", "content": "mine"}, {"role": "user", "content": "hi"}]})
     sent = Fake.log[-1][2]
     assert [m["content"] for m in sent["messages"]] == ["mine", "hi"] and sent["max_tokens"] == 50
+
+
+def test_claude_budget_exhausted_falls_back_to_open(server, tmp_path, monkeypatch):
+    # fake usage = 11 in + 7 out = 18 tokens per Claude call; budget 30 => 2 calls allowed, 3rd goes to open
+    tok = tmp_path / "token"; tok.write_text("a.b.c")
+    for k, v in {"FRONTIER_BASE_URL": server, "ANTHROPIC_FEDERATION_RULE_ID": "fdrl_t", "ANTHROPIC_ORGANIZATION_ID": "o",
+                 "ANTHROPIC_IDENTITY_TOKEN_FILE": str(tok), "OPEN_BASE_URL": server, "OPEN_MODEL": "qwen3:1.7b",
+                 "FRONTIER_BUDGET_TOKENS": "30", "UI_DIR": str(tmp_path)}.items():
+        monkeypatch.setenv(k, v)
+    import app
+    importlib.reload(app)
+    from fastapi.testclient import TestClient
+    c = TestClient(app.app)
+    ask = lambda: c.post("/ui-api/chat/completions", headers={"x-force-model": "frontier"},
+                         json={"messages": [{"role": "user", "content": "hi"}]})
+    tiers = [ask().json()["x_router"]["tier"] for _ in range(2)]
+    assert tiers == ["frontier", "frontier"]
+    assert c.get("/stats").json()["frontier_budget"]["used"] == 36
+    r = ask()
+    x = r.json()["x_router"]
+    assert r.status_code == 200 and x["tier"] == "open" and x["budget_fallback"] is True
+    assert "予算" in " ".join(x["reasons"]) and r.json()["choices"][0]["message"]["content"] == "qwen says hi"
+    assert c.get("/stats").json()["frontier_budget"]["exhausted"] is True
+    # open requests are never blocked by the Claude budget
+    assert c.post("/ui-api/chat/completions", headers={"x-force-model": "open"},
+                  json={"messages": [{"role": "user", "content": "hi"}]}).status_code == 200
+
+
+def test_budget_zero_means_unlimited(client, monkeypatch):
+    monkeypatch.setenv("FRONTIER_BUDGET_TOKENS", "0")
+    import app
+    importlib.reload(app)
+    assert app._budget_exhausted() is False

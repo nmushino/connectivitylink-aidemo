@@ -75,13 +75,25 @@ audience `https://api.anthropic.com`)を作り、`./deploy/set-wif.sh` に ID �
 
 | 入口 | パス | 認証 | トークン予算 |
 |---|---|---|---|
-| チャットUI | `/ui-api/` | 匿名(`ui-auth`) | **全員共有** 20,000 tok/時間(超過で 429) |
+| チャットUI | `/ui-api/` | 匿名(`ui-auth`) | **全員共有の安全上限** 200,000 トークン/時間(超過で 429。open も止まる) |
 | APIクライアント | `/v1/` | APIキー(`llm-auth`、`./.demo-keys`) | キー別: free 5,000 / pro 100,000 tok/時間 |
 
-- UI は APIキー入力が不要です。代わりに共有予算で上限をかけています。**URLを知る人は誰でも、この予算の範囲でClaudeを呼べます**(公開デモなら予算を小さく保ってください)
+- UI は APIキー入力が不要です。代わりに上限をかけています。**URLを知る人は誰でも、この予算の範囲でClaudeを呼べます**(公開デモなら予算を小さく保ってください)
 - `AuthPolicy` の `response.success.filters.identity` で `userid` / `tier` を公開しないと、`TokenRateLimitPolicy` は `auth.identity.*` を読めず**何も数えません**(wasm-shim が `NoSuchKey("identity")`)
 - カウンター式に引用符を入れると Limitador の制限ファイルが壊れ、**共有 Limitador の再読み込みが全体で止まります**(`annotations["x"]` 形式は使わない)
 - OpenShift Route のタイムアウトは 300s(既定30sだと CPU の Qwen 応答で 504)
+
+## Claude の予算と open へのフォールバック
+
+Gateway の 429 は、リクエストがルーターに届く**前**に返ります。さらにトークン予算は open(Qwen)の分も数えるので、
+Gateway の予算だけだと「予算切れ → open で答える」ができません。そこで二段構えにしています。
+
+| 層 | 何を数える | 超過したとき |
+|---|---|---|
+| ルーター `FRONTIER_BUDGET_TOKENS`(既定 20,000 / `FRONTIER_BUDGET_WINDOW` 3,600秒、全員共有) | **Claude の分だけ** | 難しい質問も **open にフォールバック**(回答に「予算超過 → open」と表示)。`0` で無制限 |
+| Gateway の安全上限(UI は 200,000 トークン/時間) | open も含む全部 | 429(全リクエスト停止) |
+
+ルーターの集計はメモリ上です(再起動で消える、レプリカごと)。画面右の「Claudeの予算」で残量を確認できます。
 
 ## フロンティアモデルの選択
 

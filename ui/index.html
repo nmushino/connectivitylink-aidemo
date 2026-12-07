@@ -80,6 +80,12 @@
       <div style="color:var(--mute);font-size:12px">全部フロンティアに送った場合: <span id="base">$0</span> / 実際: <span id="actual">$0</span></div>
     </div>
     <div class="card">
+      <h3>Claudeの予算(全員共有)</h3>
+      <div class="big" style="font-size:20px" id="bud">0 / 0</div>
+      <div class="bar" style="background:#e3e6eb;margin-top:6px"><i id="budbar" style="width:0%;background:var(--open)"></i></div>
+      <div class="reasons" id="budnote">使い切ると、難しい質問も Qwen(open)が答えます。</div>
+    </div>
+    <div class="card">
       <h3>振り分け</h3>
       <div class="bar"><i id="bar" style="width:0%"></i></div>
       <table style="margin-top:8px">
@@ -123,6 +129,15 @@ async function refresh() {
     $('#no').textContent = `${s.by_tier.open} 回 / ${s.tokens.open} トークン`;
     $('#fb').textContent = s.fallbacks;
     $('#th').textContent = `${s.threshold} 以上でfrontier`;
+    const b = s.frontier_budget;
+    if (b) {
+      $('#bud').textContent = b.limit ? `${b.used.toLocaleString()} / ${b.limit.toLocaleString()} トークン` : `${b.used.toLocaleString()} トークン(上限なし)`;
+      const pct = b.limit ? Math.min(100, 100 * b.used / b.limit) : 0;
+      const bar = $('#budbar'); bar.style.width = pct + '%'; bar.style.background = b.exhausted ? 'var(--front)' : (pct > 80 ? '#d98a00' : 'var(--open)');
+      $('#budnote').textContent = b.exhausted
+        ? `使い切りました。難しい質問も Qwen(open)が答えます(約${Math.ceil(b.resets_in_seconds / 60)}分後に回復)`
+        : `1時間あたり。使い切ると、難しい質問も Qwen(open)が答えます。`;
+    }
     const total = s.by_tier.frontier + s.by_tier.open;
     $('#bar').style.width = total ? (100 * s.by_tier.frontier / total) + '%' : '0%';
     const m = Object.entries(s.mock).filter(([, v]) => v).map(([k]) => k);
@@ -156,6 +171,10 @@ async function ask(text) {
     meta.innerHTML = `<span class="pill ${x.tier}">${x.tier}</span><span>${x.model}</span>` +
       `<span>難易度 ${x.score}</span><span title="トークン: モデルが文章を数える単位。日本語だと1文字でおよそ1〜2トークン。料金や利用上限はこの数で決まります">${j.usage.total_tokens} トークン</span>` +
       `<span>${usd(x.cost_usd)}</span><span>${x.latency_ms} ms</span>`;
+    if (x.budget_fallback) {
+      const w = document.createElement('span'); w.className = 'pill'; w.style.background = '#b26a00';
+      w.textContent = 'Claude予算超過 → open'; meta.prepend(w);
+    }
     bot.appendChild(meta);
     const rs = document.createElement('div');
     rs.className = 'reasons';
